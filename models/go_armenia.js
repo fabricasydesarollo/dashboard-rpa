@@ -35,11 +35,11 @@ export async function getPacientesGo (fecha_inicio, fecha_fin) {
 	            INNER JOIN contractplans CP WITH (NOLOCK) ON ER.idPrincipalContract = CP.idContract AND ER.idPrincipalPlan = CP.idPlan
 	            INNER JOIN contracts C WITH (NOLOCK) ON CP.idContract = C.idContract
 	        WHERE E.idUserCompany = @Empresa 
-	            AND BSAH.status = 'AC' 
+	            AND BSAH.status = 'AC'
 	            AND BSAE.documentNumber != ''
 	            AND C.idContract = @Contrato
 	            AND CP.idPlan != 0
-	            AND ECC.idEncounterClassType = 4 --HOSPITALIZACIONES
+	            AND ECC.idEncounterClassType IN (4/*URGENCIAS*/,5/*HOSPITALIZACION*/)
 	            AND E.dateDischarge BETWEEN @fecEgrInicio AND @fecEgrFin
 	        ORDER BY FechaIngreso DESC;
         `
@@ -52,7 +52,7 @@ export async function getPacientesGo (fecha_inicio, fecha_fin) {
   }
 }
 
-export async function getDetalleVentasGo (numDoc, numAte) {
+export async function getDetalleVentasGo (numDoc, numAte, estadoEc = null) {
   try {
     const query = `
             --------DETALLE------
@@ -60,13 +60,15 @@ export async function getDetalleVentasGo (numDoc, numAte) {
                 DECLARE @NumDoc bigint
                 DECLARE @NumAte bigint
                 DECLARE @Contrato int
-                DECLARE @PlanNum int 
+                DECLARE @PlanNum int
+                DECLARE @EstadoCuenta int
 
                 SET @Empresa = 740006
                 SET @NumDoc = ${numDoc}
                 SET @NumAte = ${numAte}
                 SET @Contrato = 1039
                 SET @PlanNum = 3600
+                SET @EstadoCuenta = ${estadoEc !== null ? `${estadoEc}` : 'NULL'}
 
                 SELECT 
                     BSAE.EncounterClass AS TipoAtencion, 
@@ -107,7 +109,9 @@ export async function getDetalleVentasGo (numDoc, numAte) {
                     AND BSAE.documentNumber = @NumDoc
                     AND BSAE.EncounterNumber = @NumAte
                     AND C.idContract = @Contrato
-                    AND BSAPD.idPlan = @PlanNum
+                    --AND BSAPD.idPlan = @PlanNum
+                    AND BSAPD.idContract != 0
+                    AND (@EstadoCuenta IS NULL OR BSAH.number = @EstadoCuenta)
                 ORDER BY BSAPD.codeCategory`
 
     const resultado = await executeQuery(query)

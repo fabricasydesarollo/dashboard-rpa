@@ -28,14 +28,14 @@ export const botArmenia = {
   },
   async getDetalleVentasGo (req, res) {
     try {
-      const { documento, atencion_go } = req.query
+      const { documento, atencion_go, estado_cuenta } = req.query
       // Validar que numDoc y numAte estén presentes
       if (!documento || !atencion_go) {
         return res.status(400).json({ message: 'Se requieren documento y atencion_go como parámetros' })
       }
-      const detalleVentas = await FacturacionCAABotService.getDetalleVentasGo(documento, atencion_go)
-      console.log('Longitud del detalle', detalleVentas.length)
-      res.status(200).json({ status: 'success', data: detalleVentas.recordset || detalleVentas })
+      const detalleVentas = await FacturacionCAABotService.getDetalleVentasGo(documento, atencion_go, estado_cuenta)
+      console.log('Longitud del detalle', detalleVentas.data?.length ?? 0)
+      res.status(200).json({ status: 'success', meta: detalleVentas.meta, data: detalleVentas.data })
     } catch (err) {
       console.error('Error en getDetalleVentasGo:', err)
       return res.status(500).json({ error: err.message || 'Error al obtener detalle de ventas' })
@@ -207,12 +207,12 @@ export const botArmenia = {
   },
   async updateDetallesBot (req, res) {
     try {
-      const { documento, atencion_go } = req.query
+      const { documento, atencion_go, estado_cuenta } = req.query
       // Validar que numDoc y numAte estén presentes
       if (!documento || !atencion_go) {
         return res.status(400).json({ message: 'Se requieren documento y atencion_go como parámetros' })
       }
-      const response = await FacturacionCAABotService.updateDetallesBot({ documento, atencion_go })
+      const response = await FacturacionCAABotService.updateDetallesBot({ documento, atencion_go, estado_cuenta })
       res.status(200).json({ status: 'success', message: response.mensaje, data: response })
     } catch (err) {
       console.error('Error en updateDetallesBot:', err)
