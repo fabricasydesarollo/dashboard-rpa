@@ -268,5 +268,57 @@ export const botArmenia = {
         error: err.message || 'Error al actualizar la existencia de productos'
       })
     }
+  },
+  async actualizarExclusionDetalles (req, res) {
+    try {
+      const { ids, accion } = req.body
+
+      if (!Array.isArray(ids)) {
+        return res.status(400).json({
+          status: 'error',
+          message: 'El campo ids debe ser un arreglo no vacío de enteros positivos'
+        })
+      }
+
+      const idsNormalizados = ids.map((id) => Number(id))
+      if (idsNormalizados.some((id) => !Number.isInteger(id) || id <= 0)) {
+        return res.status(400).json({
+          status: 'error',
+          message: 'Todos los ids deben ser enteros positivos'
+        })
+      }
+
+      const idsUnicos = [...new Set(idsNormalizados)]
+      if (!idsUnicos.length) {
+        return res.status(400).json({
+          status: 'error',
+          message: 'Debes proporcionar al menos un id válido'
+        })
+      }
+
+      if (accion !== 'excluir' && accion !== 'desexcluir') {
+        return res.status(400).json({
+          status: 'error',
+          message: "El campo accion debe ser 'excluir' o 'desexcluir'"
+        })
+      }
+
+      const response = await FacturacionCAABotService.actualizarExclusionDetalles({
+        ids: idsUnicos,
+        accion
+      })
+
+      return res.status(200).json({
+        status: 'success',
+        message: `Se actualizaron ${response.actualizados} detalle(s) a estado '${response.estadoDestino}'.`,
+        data: response
+      })
+    } catch (err) {
+      console.error('Error en actualizarExclusionDetalles:', err)
+      return res.status(err.status || 500).json({
+        status: 'error',
+        message: err.message || 'Error al actualizar exclusión de detalles'
+      })
+    }
   }
 }

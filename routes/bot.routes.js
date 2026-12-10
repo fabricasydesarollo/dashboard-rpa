@@ -86,6 +86,7 @@ router.post('/facturacion-caa', /* authenticateToken, */ botArmenia.createFactur
 router.get('/get/maquina', authenticateToken, BotController.getMaquinaId)
 router.get('/get/maquina/stream', authenticateToken, BotController.getMaquinaStreamId)
 router.post('/actualizar-detalles', authenticateToken, botArmenia.updateDetallesBot)
+router.patch('/actualizar-exclusion-detalles', /* authenticateToken, */ botArmenia.actualizarExclusionDetalles)
 
 // actualizar el email de un paciente
 router.put('/paciente/:numero_identificacion', authenticateToken, HistoriaClinicaController.updateEmailPaciente)

@@ -1,9 +1,71 @@
-import { Op } from "sequelize";
+import { Op, fn, literal } from "sequelize";
 import { FacturacionCAABot } from "../models/FacturacionCAABot.js";
 import { getDetalleVentasGo, getPacientesGo } from "../models/go_armenia.js";
 import { Paciente } from "../models/Paciente.js";
 import { DetalleFacturacionCAABot } from "../models/DetalleFacturacionCAA.js";
 import { sequelize } from "../db/database.js";
+
+const ESTADOS_PRINCIPALES = ["pendiente", "procesado", "error", "excluido"];
+const RESUMEN_ITEMS_VACIO = {
+  total: 0,
+  pendientes: 0,
+  procesados: 0,
+  errores: 0,
+  excluidos: 0,
+};
+
+export const resumirDetalles = (detalles = []) => {
+  const resumen = { ...RESUMEN_ITEMS_VACIO };
+  for (const d of detalles) {
+    if (d.estado_proceso === "pendiente") resumen.pendientes++;
+    else if (d.estado_proceso === "procesado") resumen.procesados++;
+    else if (d.estado_proceso === "error") resumen.errores++;
+    else if (d.estado_proceso === "excluido") resumen.excluidos++;
+  }
+  resumen.total =
+    resumen.pendientes +
+    resumen.procesados +
+    resumen.errores +
+    resumen.excluidos;
+  return resumen;
+};
+
+const obtenerResumenItemsPorCabeceras = async (cabeceraIds) => {
+  const mapa = new Map();
+  if (!cabeceraIds?.length) return mapa;
+
+  const filas = await DetalleFacturacionCAABot.findAll({
+    attributes: [
+      "facturacion_caa_id",
+      [fn("SUM", literal("CASE WHEN estado_proceso = 'pendiente' THEN 1 ELSE 0 END")), "pendientes"],
+      [fn("SUM", literal("CASE WHEN estado_proceso = 'procesado' THEN 1 ELSE 0 END")), "procesados"],
+      [fn("SUM", literal("CASE WHEN estado_proceso = 'error' THEN 1 ELSE 0 END")), "errores"],
+      [fn("SUM", literal("CASE WHEN estado_proceso = 'excluido' THEN 1 ELSE 0 END")), "excluidos"],
+    ],
+    where: {
+      facturacion_caa_id: { [Op.in]: cabeceraIds },
+      estado: 1,
+      estado_proceso: { [Op.in]: ESTADOS_PRINCIPALES },
+    },
+    group: ["facturacion_caa_id"],
+    raw: true,
+  });
+
+  for (const fila of filas) {
+    const pendientes = Number(fila.pendientes || 0);
+    const procesados = Number(fila.procesados || 0);
+    const errores = Number(fila.errores || 0);
+    const excluidos = Number(fila.excluidos || 0);
+    mapa.set(fila.facturacion_caa_id, {
+      total: pendientes + procesados + errores + excluidos,
+      pendientes,
+      procesados,
+      errores,
+      excluidos,
+    });
+  }
+  return mapa;
+};
 
 /** Clave única normalizada por ítem dentro de una atención/estado de cuenta. */
 export const getDetalleKey = (item) =>
@@ -13,10 +75,14 @@ export const calcularEstadoCabecera = (detalles) => {
   if (!detalles?.length) {
     return "pendiente";
   }
-  if (detalles.some((d) => d.estado_proceso === "error")) {
+  if (detalles.every((d) => d.estado_proceso === "excluido")) {
+    return "excluido";
+  }
+  const activos = detalles.filter((d) => d.estado_proceso !== "excluido");
+  if (activos.some((d) => d.estado_proceso === "error")) {
     return "error";
   }
-  if (detalles.every((d) => d.estado_proceso === "procesado")) {
+  if (activos.every((d) => d.estado_proceso === "procesado")) {
     return "procesado";
   }
   return "pendiente";
@@ -50,6 +116,7 @@ export const compararDetalles = (
     const origenInicial = tieneCabeceraPropia ? "nuevo" : "externa";
     const data = registrosGo.map((item) => ({
       ...item,
+      DetalleId: null,
       EstadoProceso: "pendiente",
       Observacion: null,
       ExisteProducto: null,
@@ -94,6 +161,7 @@ export const compararDetalles = (
       }
       return {
         ...item,
+        DetalleId: detalleBot.id,
         EstadoProceso: detalleBot.estado_proceso || "pendiente",
         Observacion: detalleBot.observacion || null,
         ExisteProducto: detalleBot.existe_producto ?? null,
@@ -109,6 +177,7 @@ export const compararDetalles = (
     nuevos++;
     return {
       ...item,
+      DetalleId: null,
       EstadoProceso: "pendiente",
       Observacion: null,
       ExisteProducto: null,
@@ -144,6 +213,7 @@ export const compararDetalles = (
           d.valor_total !== null && d.valor_total !== undefined
             ? Number(d.valor_total)
             : null,
+        DetalleId: d.id,
         EstadoProceso: d.estado_proceso || "pendiente",
         Observacion: d.observacion || null,
         ExisteProducto: d.existe_producto ?? null,
@@ -185,6 +255,10 @@ export const FacturacionCAABotService = {
         include: [{ model: Paciente }],
       });
 
+      const mapaResumenItems = await obtenerResumenItemsPorCabeceras(
+        facturacionBot.map((bot) => bot.id),
+      );
+
       const getHeaderKey = (numAtencion, numEstadoCuenta) =>
         `${String(numAtencion ?? "").trim()}_${String(numEstadoCuenta ?? "").trim()}`;
 
@@ -213,6 +287,9 @@ export const FacturacionCAABotService = {
             Observacion: match ? match.observacion : "",
             Origen: match ? "propia" : "externa",
             EnExterna: true,
+            ResumenItems: match
+              ? (mapaResumenItems.get(match.id) ?? { ...RESUMEN_ITEMS_VACIO })
+              : null,
           };
         },
       );
@@ -253,6 +330,7 @@ export const FacturacionCAABotService = {
           Observacion: bot.observacion ?? "",
           Origen: "propia",
           EnExterna: false,
+          ResumenItems: mapaResumenItems.get(bot.id) ?? { ...RESUMEN_ITEMS_VACIO },
         });
       }
 
@@ -680,6 +758,7 @@ export const FacturacionCAABotService = {
         transaction,
       });
       const nuevoEstadoCabecera = calcularEstadoCabecera(detallesVigentes);
+      const resumenItems = resumirDetalles(detallesVigentes);
       if (cabecera.estado_proceso !== nuevoEstadoCabecera) {
         await cabecera.update(
           { estado_proceso: nuevoEstadoCabecera },
@@ -712,6 +791,8 @@ export const FacturacionCAABotService = {
         success: true,
         mensaje,
         modificado,
+        estadoCabecera: nuevoEstadoCabecera,
+        resumenItems,
         metricas: {
           desactivados: totalDesactivados,
           insertados: totalInsertados,
@@ -807,6 +888,82 @@ export const FacturacionCAABotService = {
       throw new Error(
         `Error al actualizar la existencia de los productos: ${error.message}`,
       );
+    }
+  },
+  async actualizarExclusionDetalles({ ids, accion }) {
+    const transaction = await sequelize.transaction();
+    try {
+      const registros = await DetalleFacturacionCAABot.findAll({
+        where: {
+          id: { [Op.in]: ids },
+          estado: 1,
+        },
+        raw: true,
+        transaction,
+      });
+
+      if (!registros.length) {
+        const err = new Error("No se encontraron detalles activos para los IDs proporcionados");
+        err.status = 404;
+        throw err;
+      }
+
+      if (accion === "excluir" && registros.some((r) => r.estado_proceso === "procesado")) {
+        const err = new Error("No se pueden excluir ítems que ya están en estado 'procesado'");
+        err.status = 400;
+        throw err;
+      }
+
+      const estadoDestino = accion === "excluir" ? "excluido" : "pendiente";
+      const idsValidos = registros.map((r) => r.id);
+
+      const [actualizados] = await DetalleFacturacionCAABot.update(
+        { estado_proceso: estadoDestino },
+        {
+          where: {
+            id: { [Op.in]: idsValidos },
+            estado: 1,
+            ...(accion === "desexcluir" ? { estado_proceso: "excluido" } : {}),
+          },
+          transaction,
+        },
+      );
+
+      const cabecerasIds = [...new Set(registros.map((r) => r.facturacion_caa_id))];
+      let estadoCabecera = null;
+      let resumenItems = null;
+      for (const cabeceraId of cabecerasIds) {
+        const detallesVigentes = await DetalleFacturacionCAABot.findAll({
+          where: { facturacion_caa_id: cabeceraId, estado: 1 },
+          raw: true,
+          transaction,
+        });
+        estadoCabecera = calcularEstadoCabecera(detallesVigentes);
+        resumenItems = resumirDetalles(detallesVigentes);
+        await FacturacionCAABot.update(
+          { estado_proceso: estadoCabecera },
+          { where: { id: cabeceraId }, transaction },
+        );
+      }
+
+      await transaction.commit();
+
+      return {
+        accion,
+        estadoDestino,
+        actualizados,
+        idsActualizados: idsValidos,
+        estadoCabecera,
+        resumenItems,
+      };
+    } catch (error) {
+      if (transaction && !transaction.finished) {
+        await transaction.rollback();
+      }
+      if (error.status) {
+        throw error;
+      }
+      throw new Error(`Error al actualizar exclusión de detalles: ${error.message}`);
     }
   },
 };

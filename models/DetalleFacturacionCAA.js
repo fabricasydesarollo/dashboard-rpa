@@ -53,7 +53,7 @@ DetalleFacturacionCAABot.init(
       allowNull: true,
     },
     estado_proceso: {
-      type: DataTypes.ENUM("pendiente", "procesado", "error"),
+      type: DataTypes.ENUM("pendiente", "procesado", "error", "inactivo", "excluido"),
       allowNull: false,
       defaultValue: "pendiente",
     },
