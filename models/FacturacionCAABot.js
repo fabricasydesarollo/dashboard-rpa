@@ -65,6 +65,11 @@ FacturacionCAABot.init({
         allowNull: false,
         defaultValue: 'pendiente'
     },
+    prioridad: {
+        type: DataTypes.ENUM('Alta', 'Normal', 'Baja'),
+        allowNull: true,
+        defaultValue: 'Normal'
+    },
     observacion: {
         type: DataTypes.TEXT,
         allowNull: true

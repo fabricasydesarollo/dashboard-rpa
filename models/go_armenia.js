@@ -10,7 +10,7 @@ export async function getPacientesGo (fecha_inicio, fecha_fin) {
             DECLARE @Contrato int
 
             SET @Empresa = 740006
-            SET @fecEgrInicio = '${fecha_inicio} 00:00:01'
+            SET @fecEgrInicio = '${fecha_inicio} 00:00:00'
             SET @fecEgrFin = '${fecha_fin} 23:59:59'
             SET @Contrato = 1039
             
@@ -40,7 +40,7 @@ export async function getPacientesGo (fecha_inicio, fecha_fin) {
 	            AND C.idContract = @Contrato
 	            AND CP.idPlan != 0
 	            AND ECC.idEncounterClassType IN (4/*URGENCIAS*/,5/*HOSPITALIZACION*/)
-	            AND E.dateDischarge BETWEEN @fecEgrInicio AND @fecEgrFin
+	            AND (E.dateDischarge BETWEEN @fecEgrInicio AND @fecEgrFin OR E.dateDischarge IS NULL)
 	        ORDER BY FechaIngreso DESC;
         `
 

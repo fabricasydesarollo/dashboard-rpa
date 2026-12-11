@@ -47,8 +47,9 @@ export const botArmenia = {
 
       const CAMPOS_REQUERIDOS = [
         'bot_id', 'maquina_id', 'doc_paciente', 'nom_paciente', 'tipo_atencion',
-        'fecha_ingreso', 'fecha_egreso', 'num_atencion_go', 'num_atencion_indigo', 'num_estado_cuenta'
+        'fecha_ingreso', 'num_atencion_go', 'num_atencion_indigo', 'num_estado_cuenta'
       ]
+      const PRIORIDADES_VALIDAS = ['Alta', 'Normal', 'Baja']
 
       if (!Array.isArray(registros) || registros.length === 0) {
         return res.status(400).json({
@@ -64,6 +65,17 @@ export const botArmenia = {
 
       if (!datosValidos) {
         return res.status(400).json({ message: 'Faltan datos requeridos para crear la facturación CAA' })
+      }
+
+      const prioridadInvalida = registros.some(
+        reg => reg?.prioridad !== undefined && reg?.prioridad !== null && !PRIORIDADES_VALIDAS.includes(reg.prioridad)
+      )
+
+      if (prioridadInvalida) {
+        return res.status(400).json({
+          status: 'error',
+          message: "La prioridad debe ser 'Alta', 'Normal' o 'Baja'"
+        })
       }
 
       // Deduplicar por (num_atencion_go, num_estado_cuenta) conservando la última edición del lote

@@ -238,6 +238,65 @@ export const compararDetalles = (
   };
 };
 
+const extraerFechaCalendario = (valor) => {
+  if (!valor) return null;
+  if (typeof valor === "string") {
+    const match = valor.trim().match(/^(\d{4}-\d{2}-\d{2})/);
+    if (match) return match[1];
+    const parsed = new Date(valor);
+    return Number.isNaN(parsed.getTime()) ? null : parsed.toISOString().slice(0, 10);
+  }
+  if (valor instanceof Date) {
+    return Number.isNaN(valor.getTime()) ? null : valor.toISOString().slice(0, 10);
+  }
+  return null;
+};
+
+/**
+ * Calcula la prioridad ('Alta' | 'Normal' | 'Baja') según reglas de negocio
+ * usando la fecha calendario de Colombia (America/Bogota).
+ */
+export const calcularPrioridadPaciente = (item, fechaReferencia = new Date()) => {
+  const fechaHoyCO = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "America/Bogota",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(fechaReferencia);
+
+  const [anioRef, mesRef, diaRef] = fechaHoyCO.split("-").map(Number);
+  const ultimoDiaMes = new Date(Date.UTC(anioRef, mesRef, 0)).getUTCDate();
+  const esUltimoDiaMes = diaRef === ultimoDiaMes;
+
+  const fechaEgresoStr = extraerFechaCalendario(item?.FechaEgreso);
+  const fechaIngresoStr = extraerFechaCalendario(item?.FechaIngreso);
+
+  // 1. Alta: último día calendario del mes con egreso ese mismo día (todo el día)
+  if (esUltimoDiaMes && fechaEgresoStr && fechaEgresoStr === fechaHoyCO) {
+    return "Alta";
+  }
+
+  // 2. Normal: hospitalizado con Estado de Cuenta activo ('AC') y sin egreso
+  if (String(item?.EstadoCuenta ?? "").trim().toUpperCase() === "AC" && !fechaEgresoStr) {
+    return "Normal";
+  }
+
+  // 3. Baja: estancia corta <= 2 días fuera de la regla Alta
+  if (fechaEgresoStr && fechaIngresoStr) {
+    const [yE, mE, dE] = fechaEgresoStr.split("-").map(Number);
+    const [yI, mI, dI] = fechaIngresoStr.split("-").map(Number);
+    const diasEstancia = Math.round(
+      (Date.UTC(yE, mE - 1, dE) - Date.UTC(yI, mI - 1, dI)) / 86400000,
+    );
+    if (diasEstancia >= 0 && diasEstancia <= 2) {
+      return "Baja";
+    }
+  }
+
+  // 4. Fallback para egresos > 2 días fuera del último día del mes
+  return "Normal";
+};
+
 export const FacturacionCAABotService = {
   async getFacturacionCAAGo(fecha_inicio, fecha_fin) {
     try {
@@ -248,9 +307,14 @@ export const FacturacionCAABotService = {
 
       const facturacionBot = await FacturacionCAABot.findAll({
         where: {
-          fecha_egreso: {
-            [Op.between]: normalizarRangoFechasMySQL(fecha_inicio, fecha_fin),
-          },
+          [Op.or]: [
+            {
+              fecha_egreso: {
+                [Op.between]: normalizarRangoFechasMySQL(fecha_inicio, fecha_fin),
+              },
+            },
+            { fecha_egreso: null },
+          ],
         },
         include: [{ model: Paciente }],
       });
@@ -269,6 +333,7 @@ export const FacturacionCAABotService = {
         ]),
       );
       const keysEmparejadas = new Set();
+      const fechaReferencia = new Date();
 
       const facturacionGoFormateada = (facturacionGo.recordset || []).map(
         (item) => {
@@ -284,6 +349,7 @@ export const FacturacionCAABotService = {
             MaquinaId: match ? match.maquina_id : null,
             NumAtencionIndigo: match ? match.num_atencion_indigo : null,
             EstadoProceso: match ? match.estado_proceso : "pendiente",
+            Prioridad: calcularPrioridadPaciente(item, fechaReferencia),
             Observacion: match ? match.observacion : "",
             Origen: match ? "propia" : "externa",
             EnExterna: true,
@@ -327,6 +393,7 @@ export const FacturacionCAABotService = {
           MaquinaId: bot.maquina_id,
           NumAtencionIndigo: bot.num_atencion_indigo,
           EstadoProceso: bot.estado_proceso,
+          Prioridad: bot.prioridad ?? "Normal",
           Observacion: bot.observacion ?? "",
           Origen: "propia",
           EnExterna: false,
@@ -417,25 +484,34 @@ export const FacturacionCAABotService = {
             maquina_id: data.maquina_id,
             tipo_atencion: data.tipo_atencion,
             fecha_ingreso: data.fecha_ingreso,
-            fecha_egreso: data.fecha_egreso,
+            fecha_egreso: data.fecha_egreso ?? null,
             num_atencion_indigo: data.num_atencion_indigo,
+            prioridad: data.prioridad || "Normal",
           },
           transaction,
         },
       );
 
-      if (
-        !created &&
-        (facturacionCAABot.num_atencion_indigo !== data.num_atencion_indigo ||
-          !facturacionCAABot.paciente_id)
-      ) {
-        await FacturacionCAABot.update(
-          {
-            num_atencion_indigo: data.num_atencion_indigo,
-            paciente_id: facturacionCAABot.paciente_id || paciente[0].id,
-          },
-          { where: { id: facturacionCAABot.id }, transaction },
-        );
+      if (!created) {
+        const camposActualizar = {};
+        if (facturacionCAABot.num_atencion_indigo !== data.num_atencion_indigo) {
+          camposActualizar.num_atencion_indigo = data.num_atencion_indigo;
+        }
+        if (!facturacionCAABot.paciente_id) {
+          camposActualizar.paciente_id = paciente[0].id;
+        }
+        if (data.prioridad && facturacionCAABot.prioridad !== data.prioridad) {
+          camposActualizar.prioridad = data.prioridad;
+        }
+        if (data.fecha_egreso && !facturacionCAABot.fecha_egreso) {
+          camposActualizar.fecha_egreso = data.fecha_egreso;
+        }
+        if (Object.keys(camposActualizar).length > 0) {
+          await FacturacionCAABot.update(camposActualizar, {
+            where: { id: facturacionCAABot.id },
+            transaction,
+          });
+        }
       }
 
       const contadorProductos = new Map();
