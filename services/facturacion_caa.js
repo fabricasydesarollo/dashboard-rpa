@@ -348,6 +348,7 @@ export const FacturacionCAABotService = {
             BotId: match ? match.bot_id : null,
             MaquinaId: match ? match.maquina_id : null,
             NumAtencionIndigo: match ? match.num_atencion_indigo : null,
+            FechaEstadoCuenta: item.FechaEstadoCuenta ?? match?.fecha_estado_cuenta ?? null,
             EstadoProceso: match ? match.estado_proceso : "pendiente",
             Prioridad: calcularPrioridadPaciente(item, fechaReferencia),
             Observacion: match ? match.observacion : "",
@@ -381,11 +382,11 @@ export const FacturacionCAABotService = {
           Paciente: bot.Paciente?.nombre ?? null,
           FechaIngreso: bot.fecha_ingreso,
           FechaEgreso: bot.fecha_egreso,
-          FechaEstadoCuenta: null,
+          FechaEstadoCuenta: bot.fecha_estado_cuenta ?? null,
           Estancia: estancia,
           NumAtencion: bot.num_atencion_go,
           NumEstadoCuenta: bot.num_estado_cuenta,
-          EstadoCuenta: null,
+          EstadoCuenta: bot.estado_cuenta ?? null,
           Contrato: null,
           PlanNum: null,
           Id: bot.num_atencion_go,
@@ -447,6 +448,15 @@ export const FacturacionCAABotService = {
   async createFacturacionCAABot(data) {
     let transaction;
     try {
+      const estadoCuenta = String(data?.estado_cuenta ?? "").trim();
+      if (estadoCuenta !== "AC") {
+        const err = new Error(
+          "Solo se pueden guardar registros con estado_cuenta igual a 'AC'",
+        );
+        err.status = 400;
+        throw err;
+      }
+
       const detalleVentasGo = await getDetalleVentasGo(
         data.doc_paciente,
         data.num_atencion_go,
@@ -486,6 +496,8 @@ export const FacturacionCAABotService = {
             fecha_ingreso: data.fecha_ingreso,
             fecha_egreso: data.fecha_egreso ?? null,
             num_atencion_indigo: data.num_atencion_indigo,
+            estado_cuenta: estadoCuenta,
+            fecha_estado_cuenta: data.fecha_estado_cuenta ?? null,
             prioridad: data.prioridad || "Normal",
           },
           transaction,
@@ -505,6 +517,12 @@ export const FacturacionCAABotService = {
         }
         if (data.fecha_egreso && !facturacionCAABot.fecha_egreso) {
           camposActualizar.fecha_egreso = data.fecha_egreso;
+        }
+        if (data.fecha_estado_cuenta && !facturacionCAABot.fecha_estado_cuenta) {
+          camposActualizar.fecha_estado_cuenta = data.fecha_estado_cuenta;
+        }
+        if (facturacionCAABot.estado_cuenta !== estadoCuenta) {
+          camposActualizar.estado_cuenta = estadoCuenta;
         }
         if (Object.keys(camposActualizar).length > 0) {
           await FacturacionCAABot.update(camposActualizar, {
@@ -566,6 +584,9 @@ export const FacturacionCAABotService = {
       if (transaction && !transaction.finished) {
         await transaction.rollback();
       }
+      if (error.status) {
+        throw error;
+      }
       throw new Error("Error al crear facturación CAA: " + error.message);
     }
   },
@@ -574,6 +595,7 @@ export const FacturacionCAABotService = {
       const facturasCAA = await FacturacionCAABot.findAll({
         where: {
           maquina_id,
+          estado_cuenta: "AC",
           estado_proceso: {
             [Op.in]: ["pendiente", "error"],
           },

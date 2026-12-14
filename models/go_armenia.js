@@ -35,10 +35,12 @@ export async function getPacientesGo (fecha_inicio, fecha_fin) {
 	            INNER JOIN contractplans CP WITH (NOLOCK) ON ER.idPrincipalContract = CP.idContract AND ER.idPrincipalPlan = CP.idPlan
 	            INNER JOIN contracts C WITH (NOLOCK) ON CP.idContract = C.idContract
 	        WHERE E.idUserCompany = @Empresa 
-	            AND BSAH.status = 'AC'
+	            --AND BSAH.status = 'AC'
+              AND BSAH.status IN ('AC', 'FC')
 	            AND BSAE.documentNumber != ''
 	            AND C.idContract = @Contrato
 	            AND CP.idPlan != 0
+              AND CP.idPlan IN (3600, 3791)
 	            AND ECC.idEncounterClassType IN (4/*URGENCIAS*/,5/*HOSPITALIZACION*/)
 	            AND (E.dateDischarge BETWEEN @fecEgrInicio AND @fecEgrFin OR E.dateDischarge IS NULL)
 	        ORDER BY FechaIngreso DESC;

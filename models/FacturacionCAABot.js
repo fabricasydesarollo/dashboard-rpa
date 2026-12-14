@@ -60,6 +60,14 @@ FacturacionCAABot.init({
         type: DataTypes.STRING(50),
         allowNull: true
     },
+    estado_cuenta: {
+        type: DataTypes.STRING(50),
+        allowNull: true
+    },
+    fecha_estado_cuenta: {
+        type: DataTypes.DATE,
+        allowNull: true
+    },
     estado_proceso: {
         type: DataTypes.ENUM('pendiente', 'procesado', 'error', 'inactivo', 'excluido'),
         allowNull: false,

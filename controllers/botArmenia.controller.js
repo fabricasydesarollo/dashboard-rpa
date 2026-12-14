@@ -78,6 +78,17 @@ export const botArmenia = {
         })
       }
 
+      const estadoCuentaInvalido = registros.some(
+        reg => String(reg?.estado_cuenta ?? '').trim() !== 'AC'
+      )
+
+      if (estadoCuentaInvalido) {
+        return res.status(400).json({
+          status: 'error',
+          message: "Solo se permiten registros con estado_cuenta igual a 'AC' para guardar en DB Propia"
+        })
+      }
+
       // Deduplicar por (num_atencion_go, num_estado_cuenta) conservando la última edición del lote
       const registrosUnicos = [
         ...new Map(
@@ -97,7 +108,11 @@ export const botArmenia = {
       })
     } catch (err) {
       console.error('Error en createFacturacionCAABot:', err)
-      return res.status(500).json({ error: err.message || 'Error al crear facturación CAA' })
+      return res.status(err.status || 500).json({
+        status: 'error',
+        message: err.message || 'Error al crear facturación CAA',
+        error: err.message || 'Error al crear facturación CAA'
+      })
     }
   },
   async factutasProcesarBot (req, res) {
@@ -169,6 +184,38 @@ export const botArmenia = {
   },
   async ejecutarProcesoBot (req, res) {
     try {
+      if (
+        !Array.isArray(req.body) ||
+        req.body.length === 0 ||
+        req.body.some((item) => !item || typeof item !== 'object' || Array.isArray(item))
+      ) {
+        return res.status(400).json({
+          success: false,
+          message: 'Se requiere una lista no vacía de cabeceras para ejecutar el RPA'
+        })
+      }
+
+      const estadoCuentaInvalido = req.body.some(
+        (item) => String(item.estado_cuenta ?? item.EstadoCuenta ?? '').trim() !== 'AC'
+      )
+
+      if (estadoCuentaInvalido) {
+        return res.status(400).json({
+          success: false,
+          message: "Solo se pueden ejecutar registros con estado_cuenta igual a 'AC'"
+        })
+      }
+
+      const cabeceras = req.body.map((item) => ({
+        NumEstadoCuenta: item.NumEstadoCuenta ?? null,
+        NumAtencionIndigo: item.NumAtencionIndigo ?? null,
+        Paciente: item.Paciente ?? null,
+        NumAtencion: item.NumAtencion ?? null,
+        EstadoCuenta: String(item.estado_cuenta ?? item.EstadoCuenta).trim()
+      }))
+
+      // shortcut: ejecución real a RPA_API_URL y RegistroGeneral inhabilitada temporalmente para probar payload, reactivar enviando cabeceras al integrar el microservicio RPA
+      /*
       const url = `${process.env.RPA_API_URL}/ejecutar-rpa`
 
       const respuesta = await fetch(url, {
@@ -206,6 +253,21 @@ export const botArmenia = {
         success: true,
         message: 'Proceso RPA ejecutado correctamente',
         data
+      })
+      */
+
+      console.log(`[MOCK /api/bots/ejecutar-rpa] Registros recibidos (${cabeceras.length}):`)
+      console.log(JSON.stringify(cabeceras, null, 2))
+
+      return res.status(200).json({
+        success: true,
+        mock: true,
+        message: `Mock RPA ejecutado correctamente (${cabeceras.length} registro(s) recibido(s))`,
+        data: {
+          status: true,
+          total: cabeceras.length,
+          registros: cabeceras
+        }
       })
     } catch (err) {
       console.error('Error ejecutando proceso RPA:', err)
