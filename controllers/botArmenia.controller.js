@@ -207,6 +207,7 @@ export const botArmenia = {
       }
 
       const cabeceras = req.body.map((item) => ({
+        Identificacion: item.Identificacion ?? item.identificacion ?? null,
         NumEstadoCuenta: item.NumEstadoCuenta ?? null,
         NumAtencionIndigo: item.NumAtencionIndigo ?? null,
         Paciente: item.Paciente ?? null,
@@ -214,37 +215,49 @@ export const botArmenia = {
         EstadoCuenta: String(item.estado_cuenta ?? item.EstadoCuenta).trim()
       }))
 
-      // shortcut: ejecución real a RPA_API_URL y RegistroGeneral inhabilitada temporalmente para probar payload, reactivar enviando cabeceras al integrar el microservicio RPA
-      /*
+      const camposRequeridos = ['Identificacion', 'NumEstadoCuenta', 'NumAtencionIndigo', 'Paciente', 'NumAtencion']
+      const faltanCampos = cabeceras.some((cab) =>
+        camposRequeridos.some((campo) => String(cab[campo] ?? '').trim() === '')
+      )
+
+      if (faltanCampos) {
+        return res.status(400).json({
+          success: false,
+          message: 'Cada registro debe incluir Identificacion, NumEstadoCuenta, NumAtencionIndigo, Paciente y NumAtencion'
+        })
+      }
+
       const url = `${process.env.RPA_API_URL}/ejecutar-rpa`
 
       const respuesta = await fetch(url, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json'
-        }
+        },
+        body: JSON.stringify(cabeceras)
       })
 
-      const data = await respuesta.json()
-      const esExitoso = Boolean(data?.status)
+      const data = await respuesta.json().catch(() => ({}))
+      const esExitoso = respuesta.ok && Boolean(data?.status)
 
-      const reqRegistro = {
-        ...req,
-        body: {
+      try {
+        await RegistroGeneralService.create({
           bot_id: 12,
           maquina_id: 14,
           estado: esExitoso ? 'proceso' : 'error',
           estado_bot: esExitoso ? 'ejecucion' : 'error',
-          mensaje: esExitoso ? 'El bot inició el procesamiento correctamente' : (data?.detail || 'Error en el bot')
-        }
+          mensaje: esExitoso
+            ? 'El bot inició el procesamiento correctamente'
+            : (data?.detail || data?.message || 'Error en el bot')
+        })
+      } catch (errRegistro) {
+        console.error('Error registrando ejecución general del RPA:', errRegistro)
       }
-
-      await RegistroGeneralController.create(reqRegistro, res)
 
       if (!respuesta.ok) {
         return res.status(respuesta.status).json({
           success: false,
-          message: data?.detail || 'Error al ejecutar el microservicio RPA',
+          message: data?.detail || data?.message || 'Error al ejecutar el microservicio RPA',
           error: data
         })
       }
@@ -253,21 +266,6 @@ export const botArmenia = {
         success: true,
         message: 'Proceso RPA ejecutado correctamente',
         data
-      })
-      */
-
-      console.log(`[MOCK /api/bots/ejecutar-rpa] Registros recibidos (${cabeceras.length}):`)
-      console.log(JSON.stringify(cabeceras, null, 2))
-
-      return res.status(200).json({
-        success: true,
-        mock: true,
-        message: `Mock RPA ejecutado correctamente (${cabeceras.length} registro(s) recibido(s))`,
-        data: {
-          status: true,
-          total: cabeceras.length,
-          registros: cabeceras
-        }
       })
     } catch (err) {
       console.error('Error ejecutando proceso RPA:', err)

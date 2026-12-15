@@ -429,7 +429,16 @@ export const FacturacionCAABotService = {
         DetalleFacturacionCAABot.findAll({ where: whereDetalles, raw: true }),
         FacturacionCAABot.findOne({
           where: whereCabecera,
-          attributes: ["id"],
+          attributes: [
+            "id",
+            "paciente_id",
+            "maquina_id",
+            "bot_id",
+            "num_atencion_indigo",
+            "num_estado_cuenta",
+            "estado_cuenta",
+            "estado_proceso",
+          ],
           raw: true,
         }),
         getDetalleVentasGo(documento, atencion_go, estado_cuenta),
@@ -440,7 +449,21 @@ export const FacturacionCAABotService = {
         estado_cuenta,
       );
 
-      return compararDetalles(detallesBD, registrosGo, Boolean(cabeceraPropia));
+      const resultado = compararDetalles(detallesBD, registrosGo, Boolean(cabeceraPropia));
+      resultado.meta.cabecera = cabeceraPropia
+        ? {
+            facturacion_caa_id: cabeceraPropia.id,
+            paciente_id: cabeceraPropia.paciente_id,
+            maquina_id: cabeceraPropia.maquina_id,
+            bot_id: cabeceraPropia.bot_id,
+            doc_paciente: String(documento),
+            num_atencion_indigo: cabeceraPropia.num_atencion_indigo,
+            num_estado_cuenta: cabeceraPropia.num_estado_cuenta,
+            estado_cuenta: cabeceraPropia.estado_cuenta,
+            estado_proceso: cabeceraPropia.estado_proceso,
+          }
+        : null;
+      return resultado;
     } catch (error) {
       throw new Error("Error al obtener detalle de ventas: " + error.message);
     }
@@ -913,7 +936,7 @@ export const FacturacionCAABotService = {
       const {
         facturacion_caa_id,
         codigos,
-        estado,
+        //estado,
         estado_producto,
         observacion,
       } = data;
@@ -942,11 +965,11 @@ export const FacturacionCAABotService = {
 
       // 1. Manejo de 'existe_producto': si viene 'estado' se convierte a número (0 o 1).
       // Si no viene 'estado' y tampoco vienen los nuevos campos, se preserva el default histórico (0).
-      if (estado !== undefined) {
-        camposActualizar.existe_producto = Number(estado);
-      } else if (estado_producto === undefined && observacion === undefined) {
-        camposActualizar.existe_producto = 0;
-      }
+      // if (estado !== undefined) {
+      //   camposActualizar.existe_producto = Number(estado);
+      // } else if (estado_producto === undefined && observacion === undefined) {
+      //   camposActualizar.existe_producto = 0;
+      // }
 
       // 2. Manejo de 'estado_proceso': mapea 'estado_producto' (e.g. 'error', 'pendiente', 'procesado')
       if (estado_producto !== undefined) {
