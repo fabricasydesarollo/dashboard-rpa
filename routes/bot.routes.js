@@ -95,7 +95,7 @@ router.put('/paciente/:numero_identificacion', authenticateToken, HistoriaClinic
 router.get('/facturas-caa-procesar', botArmenia.factutasProcesarBot)
 router.put('/actualizar-estado-detalle', botArmenia.updateEstadoDetalles)
 router.put('/actualizar-estado-factura', botArmenia.updateEstadoCabecera)
-router.post('/ejecutar-rpa', botArmenia.ejecutarProcesoBot)
+router.post('/ejecutar-rpa', authenticateToken, botArmenia.ejecutarProcesoBot)
 router.put('/actualizar-existencia-producto', botArmenia.updateExistenciaProducto)
 
 // rutas para rpa de glosas

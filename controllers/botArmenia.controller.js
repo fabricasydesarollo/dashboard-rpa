@@ -183,6 +183,11 @@ export const botArmenia = {
     }
   },
   async ejecutarProcesoBot (req, res) {
+    const upstreamController = new AbortController()
+    const onClientClose = () => {
+      if (!res.writableEnded) upstreamController.abort()
+    }
+
     try {
       if (
         !Array.isArray(req.body) ||
@@ -228,33 +233,32 @@ export const botArmenia = {
       }
 
       const url = `${process.env.RPA_API_URL}/ejecutar-rpa`
+      res.on('close', onClientClose)
 
       const respuesta = await fetch(url, {
         method: 'POST',
         headers: {
-          'Content-Type': 'application/json'
+          'Content-Type': 'application/json',
+          Accept: 'text/event-stream'
         },
-        body: JSON.stringify(cabeceras)
+        body: JSON.stringify(cabeceras),
+        signal: upstreamController.signal
       })
 
-      const data = await respuesta.json().catch(() => ({}))
-      const esExitoso = respuesta.ok && Boolean(data?.status)
-
-      try {
-        await RegistroGeneralService.create({
-          bot_id: 12,
-          maquina_id: 14,
-          estado: esExitoso ? 'proceso' : 'error',
-          estado_bot: esExitoso ? 'ejecucion' : 'error',
-          mensaje: esExitoso
-            ? 'El bot inició el procesamiento correctamente'
-            : (data?.detail || data?.message || 'Error en el bot')
-        })
-      } catch (errRegistro) {
-        console.error('Error registrando ejecución general del RPA:', errRegistro)
-      }
-
       if (!respuesta.ok) {
+        const data = await respuesta.json().catch(() => ({}))
+        try {
+          await RegistroGeneralService.create({
+            bot_id: 12,
+            maquina_id: 14,
+            estado: 'error',
+            estado_bot: 'error',
+            mensaje: data?.detail || data?.message || 'Error en el bot'
+          })
+        } catch (errRegistro) {
+          console.error('Error registrando ejecución general del RPA:', errRegistro)
+        }
+
         return res.status(respuesta.status).json({
           success: false,
           message: data?.detail || data?.message || 'Error al ejecutar el microservicio RPA',
@@ -262,19 +266,64 @@ export const botArmenia = {
         })
       }
 
-      return res.status(200).json({
-        success: true,
-        message: 'Proceso RPA ejecutado correctamente',
-        data
-      })
+      try {
+        await RegistroGeneralService.create({
+          bot_id: 12,
+          maquina_id: 14,
+          estado: 'proceso',
+          estado_bot: 'ejecucion',
+          mensaje: 'El bot inició el procesamiento correctamente'
+        })
+      } catch (errRegistro) {
+        console.error('Error registrando ejecución general del RPA:', errRegistro)
+      }
+
+      if (!respuesta.body) {
+        return res.status(502).json({
+          success: false,
+          message: 'El microservicio RPA no devolvió stream de eventos'
+        })
+      }
+
+      req.setTimeout?.(0)
+      res.setTimeout?.(0)
+      res.setHeader('Content-Type', 'text/event-stream; charset=utf-8')
+      res.setHeader('Cache-Control', 'no-cache, no-transform')
+      res.setHeader('Connection', 'keep-alive')
+      res.setHeader('X-Accel-Buffering', 'no')
+      res.flushHeaders()
+
+      for await (const chunk of respuesta.body) {
+        if (res.writableEnded || res.destroyed) break
+        res.write(chunk)
+      }
     } catch (err) {
+      if (upstreamController.signal.aborted) return
+
       console.error('Error ejecutando proceso RPA:', err)
 
-      return res.status(500).json({
-        success: false,
-        message: 'No fue posible comunicarse con el microservicio RPA',
-        error: err.message
-      })
+      if (!res.headersSent) {
+        return res.status(500).json({
+          success: false,
+          message: 'No fue posible comunicarse con el microservicio RPA',
+          error: err.message
+        })
+      }
+
+      if (!res.writableEnded) {
+        const eventoError = {
+          tipo: 'fin',
+          hora: new Date().toTimeString().slice(0, 8),
+          nivel: 'error',
+          mensaje: 'Se perdió la conexión con el microservicio RPA'
+        }
+        res.write(`data: ${JSON.stringify(eventoError)}\n\n`)
+      }
+    } finally {
+      res.off?.('close', onClientClose)
+      if (res.headersSent && !res.writableEnded) {
+        res.end()
+      }
     }
   },
   async updateDetallesBot (req, res) {
